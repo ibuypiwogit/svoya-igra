@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Своя игра</title>
+<style>
+:root{--bg:#f3f5fb;--card:#fff;--ink:#14204a;--cell:#1d3a9e;--cellink:#ffd84d;--done:#d5d9e8;--accent:#e8a800;--ok:#1f9d55;--bad:#d64545;--line:#cdd3e6}
+@media (prefers-color-scheme:dark){:root{--bg:#0d1226;--card:#171f3d;--ink:#e8ecff;--cell:#2447c9;--done:#1f2748;--line:#2b3566}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Segoe UI",system-ui,Arial,sans-serif;padding:16px;min-height:100vh}
+h1{text-align:center;margin:4px 0 12px;letter-spacing:.12em;text-transform:uppercase;font-size:1.5rem;color:var(--accent)}
+.hide{display:none!important}
+.login{max-width:360px;margin:40px auto;background:var(--card);border:2px solid var(--line);border-radius:14px;padding:20px;text-align:center}
+.login input{width:100%;padding:10px;font:inherit;border-radius:8px;border:2px solid var(--line);background:var(--bg);color:var(--ink);margin-bottom:10px}
+button{font:600 1rem inherit;border:0;border-radius:10px;padding:10px 16px;cursor:pointer;background:var(--cell);color:#fff;margin:3px}
+button:disabled{opacity:.4;cursor:default}
+button.ok{background:var(--ok)}button.no{background:var(--bad)}button.ghost{background:var(--card);color:var(--ink);border:2px solid var(--line)}
+.players{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-bottom:12px}
+.p{background:var(--card);border:2px solid var(--line);border-radius:12px;padding:6px 12px;min-width:130px;text-align:center}
+.p.ch{border-color:var(--accent)}.p.an{border-color:var(--ok);box-shadow:0 0 0 2px var(--ok)}.p.off{opacity:.5}
+.p .s{font-size:1.5rem;font-weight:700}.p .s.neg{color:var(--bad)}
+.p .adj button{padding:2px 8px;font-size:.8rem}
+.board{display:grid;gap:6px;max-width:900px;margin:0 auto}
+.cat{background:var(--card);border:2px solid var(--line);border-radius:8px;padding:10px 4px;text-align:center;font-weight:700;display:flex;align-items:center;justify-content:center;min-height:52px}
+.cell{background:var(--cell);color:var(--cellink);font-size:1.4rem;padding:16px 4px;margin:0;border-radius:8px}
+.cell.done{background:var(--done);color:transparent}
+.panel{max-width:700px;margin:0 auto;background:var(--cell);color:#fff;border-radius:16px;padding:24px;text-align:center}
+.panel .q{font-size:1.5rem;font-weight:600;margin:12px 0}
+.panel .a{font-size:1.4rem;color:var(--cellink);font-weight:700;margin:8px 0}
+.buzz{font-size:2rem;padding:24px 48px;background:var(--bad)}
+.info{text-align:center;margin:10px 0;opacity:.85}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--bad);color:#fff;padding:8px 16px;border-radius:10px}
+</style>
+</head>
+<body>
+<h1>Своя игра</h1>
+<div class="login" id="login">
+  <input id="name" placeholder="Ваше имя" maxlength="24">
+  <div><button onclick="join('player')">Войти игроком</button></div>
+  <div><button class="ghost" onclick="join('host')">Я ведущий</button></div>
+</div>
+<div id="app" class="hide">
+  <div class="players" id="players"></div>
+  <div id="main"></div>
+</div>
+<div class="toast hide" id="toast"></div>
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const me=localStorage.sid||(localStorage.sid=Math.random().toString(36).slice(2)+Date.now().toString(36));
+$("name").value=localStorage.pname||"";
+let ws,S=null,role=null,pname="",t0=0;
+function join(r){
+  pname=$("name").value.trim();
+  if(r==="player"&&!pname){toast("Введите имя");return}
+  localStorage.pname=pname;role=r;connect();
+  $("login").classList.add("hide");$("app").classList.remove("hide");
+}
+function connect(){
+  ws=new WebSocket((location.protocol==="https:"?"wss://":"ws://")+location.host+"/ws");
+  ws.onopen=()=>ws.send(JSON.stringify({type:"hello",id:me,name:pname,role}));
+  ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.error){toast(m.error);return}S=m;t0=performance.now();render()};
+  ws.onclose=()=>setTimeout(connect,1500);
+}
+const send=o=>ws&&ws.readyState===1&&ws.send(JSON.stringify(o));
+function toast(t){const e=$("toast");e.textContent=t;e.classList.remove("hide");clearTimeout(toast.h);toast.h=setTimeout(()=>e.classList.add("hide"),2500)}
+function btn(label,fn,cls=""){return `<button class="${cls}" onclick="${fn}">${label}</button>`}
+function timer(){return S.left_ms!=null?`<div class="info">⏱ <span id="tm">${Math.ceil(S.left_ms/1000)}</span> с</div>`:""}
+setInterval(()=>{const e=$("tm");if(e&&S&&S.left_ms!=null)e.textContent=Math.max(0,Math.ceil((S.left_ms-(performance.now()-t0))/1000))},200);
+function render(){
+  const iAmChooser=S.chooser===me,iAnswer=S.answerer===me;
+  $("players").innerHTML=S.players.map(p=>`<div class="p ${p.id===S.chooser?'ch':''} ${p.id===S.answerer?'an':''} ${p.connected?'':'off'}">
+    <div>${esc(p.name)}${p.id===me?' (вы)':''}</div><div class="s ${p.score<0?'neg':''}">${p.score}</div>
+    ${S.is_host?`<div class="adj">${btn('−100',`send({type:'adjust',target:'${p.id}',delta:-100})`,'ghost')}${btn('+100',`send({type:'adjust',target:'${p.id}',delta:100})`,'ghost')}</div>`:''}</div>`).join("");
+  let h="";const ph=S.phase,c=S.current;
+  if(ph==="lobby"){
+    h=`<div class="info">Ждём игроков. Ссылка для игроков показана в окне программы на компьютере ведущего.</div>`;
+    h+=S.is_host?`<div class="info">${btn('Начать игру','send({type:"start"})')}</div>`:`<div class="info">${S.has_host?'Ведущий скоро начнёт…':'Ведущего пока нет'}</div>`;
+  }else if(ph==="select"){
+    const ch=S.players.find(p=>p.id===S.chooser);
+    h=`<div class="info">${esc(S.round_name)} · выбирает: <b>${ch?esc(ch.name):'—'}</b></div>`;
+    h+=`<div class="board" style="grid-template-columns:repeat(${S.themes.length},minmax(90px,1fr))">`+
+      S.themes.map(t=>`<div class="cat">${esc(t.name)}</div>`).join("");
+    const rows=Math.max(...S.themes.map(t=>t.qs.length));
+    for(let r=0;r<rows;r++)S.themes.forEach((t,ti)=>{const q=t.qs[r];
+      h+=q?`<button class="cell ${q.used?'done':''}" ${q.used||!iAmChooser?'disabled':''} onclick="send({type:'select',theme:${ti},q:${r}})">${q.price}</button>`:'<div></div>'});
+    h+="</div>";
+  }else if(ph==="finished"){
+    const top=[...S.players].sort((a,b)=>b.score-a.score);
+    h=`<div class="panel"><div class="q">Игра окончена</div>`+top.map((p,i)=>`<div class="a">${i+1}. ${esc(p.name)} — ${p.score}</div>`).join("")+`</div>`;
+  }else if(c){
+    const kind={cat:"🐱 Кот в мешке",safe:"🛡 Без риска"}[c.kind]||"";
+    h=`<div class="panel"><div>${kind} · ${c.price}</div><div class="q">${ph==="cat_transfer"?'Выбран «Кот в мешке»…':esc(c.text)}</div>`;
+    if(c.answer!=null)h+=`<div class="a">Ответ: ${esc(c.answer)}</div>`;
+    h+=timer();
+    if(ph==="cat_transfer"&&iAmChooser)h+=`<div class="info">Кому передать вопрос?</div>`+S.players.filter(p=>p.id!==me).map(p=>btn(esc(p.name),`send({type:'transfer',to:'${p.id}'})`,'ghost')).join("");
+    if((ph==="reading"||ph==="buzzing")&&!S.is_host)h+=`<div>${btn('ОТВЕТИТЬ (пробел)','send({type:"buzz"})','buzz')}</div>`;
+    if(ph==="answering"){const a=S.players.find(p=>p.id===S.answerer);h+=`<div class="info">Отвечает: <b>${a?esc(a.name):''}${iAnswer?' (вы!)':''}</b></div>`;
+      if(S.is_host)h+=btn('Верно','send({type:"judge",correct:true})','ok')+btn('Неверно','send({type:"judge",correct:false})','no')}
+    if(ph==="reveal"&&S.is_host)h+=btn('Дальше','send({type:"next"})');
+    h+="</div>";
+  }
+  $("main").innerHTML=h;
+}
+document.addEventListener("keydown",e=>{
+  if(e.code==="Space"&&S&&!S.is_host&&document.activeElement.tagName!=="INPUT"&&(S.phase==="reading"||S.phase==="buzzing")){e.preventDefault();send({type:"buzz"})}
+});
+</script>
+</body>
+</html>
